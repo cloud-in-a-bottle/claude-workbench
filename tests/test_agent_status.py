@@ -184,6 +184,14 @@ def test_wheel_acceleration_defaults_off_but_the_user_wins(tmp_path: Path) -> No
     assert _install(tmp_path)["wheelScrollAccelerationEnabled"] is True
 
 
+def test_idle_compaction_defaults_off_but_the_user_wins(tmp_path: Path) -> None:
+    assert _install(tmp_path)["idleCompaction"] is False
+
+    path = tmp_path / ".claude" / "settings.json"
+    path.write_text(json.dumps({"idleCompaction": True}))
+    assert _install(tmp_path)["idleCompaction"] is True
+
+
 def test_fullscreen_renderer_defaults_on_but_the_user_wins(tmp_path: Path) -> None:
     assert _install(tmp_path)["tui"] == "fullscreen"
 
