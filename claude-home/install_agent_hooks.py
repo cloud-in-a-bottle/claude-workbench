@@ -35,7 +35,14 @@ STATES = {
 # terminal. The browser terminal turns a trackpad's travel into one report per line of movement
 # (ui/src/wheelScroll.js), so a fast swipe is a dense stream of reports and the ramp made scrolling
 # grow much faster than the fingers. Off, one report scrolls one line.
-DEFAULTS: dict[str, object] = {"tui": "fullscreen", "wheelScrollAccelerationEnabled": False}
+#
+# idleCompaction: off, so a session left idle in a tab isn't compacted behind the user's back; its
+# context stays as they left it until they choose to /compact.
+DEFAULTS: dict[str, object] = {
+    "tui": "fullscreen",
+    "wheelScrollAccelerationEnabled": False,
+    "idleCompaction": False,
+}
 
 HOOK_SCRIPT = Path(__file__).parent / "agent_status_hook.py"
 
