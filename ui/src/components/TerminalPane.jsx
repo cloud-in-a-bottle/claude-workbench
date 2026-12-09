@@ -5,7 +5,7 @@ import { Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-
 
 import * as api from '../api';
 import { createLinkSupport } from '../links';
-import { clearKeyTarget, ctrlArmed, isMobile, setCtrlArmed, setKeyTarget } from '../mobile';
+import { clearKeyTarget, ctrlArmed, isMobile, keyboardOpen, setCtrlArmed, setKeyTarget } from '../mobile';
 import { filterOsc52Noise, handleOsc52 } from '../osc52';
 import { forgetTab, state, theme } from '../store';
 import { xtermTheme } from '../themes';
@@ -23,6 +23,11 @@ const DEAD_AFTER_MS = 25000;
 const PROBE_MS = 4000;
 // A handshake still hanging after this long isn't going to finish.
 const CONNECT_TIMEOUT_MS = 10000;
+// Hidden for longer than this -- a phone's screen turned off, say -- and the connection has most
+// likely been dropped under it, so coming back reconnects straight away rather than first waiting
+// out a ping. A reconnect only fetches what was missed, so getting this wrong costs little.
+const ASLEEP_MS = 15000;
+const RECONNECTING = 'Reconnecting\u2026';
 // How long the reconnect waits to hear whether its tab still exists.
 const LIST_TIMEOUT_MS = 5000;
 // xterm keeps 1000 lines by default, which a long claude session scrolls past in minutes — the
@@ -62,9 +67,10 @@ function withCtrl(data) {
   return code >= 0x40 && code <= 0x5f ? String.fromCharCode(code & 0x1f) : data;
 }
 
-function wsUrl(tabId, clientId) {
+function wsUrl(tabId, clientId, streamId, received) {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const query = `tab=${encodeURIComponent(tabId)}&client=${encodeURIComponent(clientId)}`;
+  let query = `tab=${encodeURIComponent(tabId)}&client=${encodeURIComponent(clientId)}`;
+  if (streamId) query += `&stream=${encodeURIComponent(streamId)}&since=${received}`;
   return `${proto}://${location.host}/terminal/ws?${query}`;
 }
 
@@ -114,7 +120,12 @@ export function TerminalPane(props) {
   // Who this pane is to the server, so a reconnect after a silent drop can take the tab back from
   // its own dead connection rather than being told the tab is open somewhere else.
   const clientId = newClientId();
-  let everConnected = false;
+  // How far into the tab's output this terminal has got: which run of it (the server starts a new
+  // one when it restarts) and how many bytes in. A reconnect hands both back and is sent only what
+  // came after, rather than the whole buffer -- which for a long Claude session meant watching
+  // megabytes of redraws replay every time a phone woke up.
+  let streamId = '';
+  let received = 0;
   let lastHeard = 0;
   let connectTimer = null;
   let probeTimer = null;
@@ -124,6 +135,14 @@ export function TerminalPane(props) {
   const [notice, setNotice] = createSignal('');
   const [linkHint, setLinkHint] = createSignal('');
   let noticeTimer = null;
+  // Until when the terminal may take focus on a phone. See guardFocus() in onMount.
+  let focusAllowedUntil = 0;
+
+  /** Focus the terminal because the user asked for it, which on a phone raises the keyboard. */
+  function focusOnPurpose() {
+    focusAllowedUntil = Date.now() + 1000;
+    term.focus();
+  }
 
   function sendResize() {
     if (!socket || socket.readyState !== WebSocket.OPEN) return;
@@ -176,8 +195,10 @@ export function TerminalPane(props) {
     } catch (_) {}
     if (busy() || reconnecting) return;
     reconnecting = true;
-    // Once per outage, not once per failed attempt at ending it.
-    if (wasOpen) term.write('\r\n\x1b[90m[reconnecting...]\x1b[0m\r\n');
+    // Once per outage, not once per failed attempt at ending it. Shown over the terminal rather than
+    // written into it: the reconnect carries on the program's output from where it left off, and a
+    // line wedged into the middle would stay on a full-screen program's display.
+    if (wasOpen) flashNotice(RECONNECTING);
     pollReconnect();
   }
 
@@ -214,6 +235,20 @@ export function TerminalPane(props) {
     }, PROBE_MS);
   }
 
+  /** The page has been asleep: drop whatever connection it had and attach afresh, now. */
+  function reconnectNow() {
+    if (disposed || busy()) return;
+    const ws = socket;
+    if (ws) {
+      socket = null;
+      ws.onopen = ws.onmessage = ws.onclose = null;
+      try {
+        ws.close();
+      } catch (_) {}
+    }
+    connect();
+  }
+
   function connect() {
     if (disposed) return;
     clearTimeout(pollTimer);
@@ -221,7 +256,7 @@ export function TerminalPane(props) {
     setBusy('');
     if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
 
-    const ws = new WebSocket(wsUrl(props.tab.id, clientId));
+    const ws = new WebSocket(wsUrl(props.tab.id, clientId, streamId, received));
     ws.binaryType = 'arraybuffer';
     socket = ws;
     clearTimeout(connectTimer);
@@ -233,10 +268,6 @@ export function TerminalPane(props) {
       openSockets.add(ws);
       clearTimeout(connectTimer);
       lastHeard = Date.now();
-      // The server replays the tab's whole output buffer on every attach. Written on top of what
-      // the terminal already shows, a reconnect would repeat the session in the scrollback.
-      if (everConnected) term.reset();
-      everConnected = true;
       // Always send: a hidden panel reuses the dimensions it last knew about.
       if (props.panelApi.isVisible) fit.fit();
       sendResize();
@@ -250,6 +281,7 @@ export function TerminalPane(props) {
       const bytes = new Uint8Array(ev.data);
       if (bytes[0] === 0x00) {
         const chunk = bytes.subarray(1);
+        received += chunk.length;
         handleOsc52(chunk);
         term.write(filterOsc52Noise(chunk));
         return;
@@ -257,7 +289,14 @@ export function TerminalPane(props) {
       if (bytes[0] !== 0x01) return;
       try {
         const msg = JSON.parse(new TextDecoder().decode(bytes.subarray(1)));
-        if (msg.type === 'busy') setBusy('This terminal is currently open in another browser tab.');
+        if (msg.type === 'replay') {
+          // Sent before any output. Unless it carries on from what is on screen, what follows is
+          // the tab's whole buffer, and written on top would repeat the session in the scrollback.
+          if (!msg.resume && streamId) term.reset();
+          streamId = msg.stream;
+          received = msg.offset;
+          if (notice() === RECONNECTING) flashNotice('');
+        } else if (msg.type === 'busy') setBusy('This terminal is currently open in another browser tab.');
         else if (msg.type === 'kicked') setBusy('Another browser tab has taken over this terminal.');
         else if (msg.type === 'exit') term.write('\r\n\x1b[90m[process exited]\x1b[0m\r\n');
       } catch (_) {}
@@ -330,7 +369,7 @@ export function TerminalPane(props) {
       if (disposed) return; // the panel was closed while the upload was in flight
       flashNotice('');
       term.paste(path);
-      term.focus();
+      focusOnPurpose();
     } catch (err) {
       flashNotice(err.message, 6000);
     }
@@ -403,9 +442,14 @@ export function TerminalPane(props) {
     const onTap = (x, y) => {
       const uri = links.linkAt(x, y);
       if (uri) links.open(uri);
-      else term.focus();
+      else focusOnPurpose();
     };
-    onCleanup(attachTouchScroll(host, term, send, onTap, copyTouchSelection));
+    // A scroll is not asking to type. If the terminal is still focused from earlier but the user put
+    // the keyboard away, Chrome on Android can bring it straight back, so let go of focus instead.
+    const onScrollStart = () => {
+      if (document.activeElement === term.textarea && !keyboardOpen()) term.blur();
+    };
+    onCleanup(attachTouchScroll(host, term, send, onTap, copyTouchSelection, onScrollStart));
     attachWheelScroll(host, term);
     term.attachCustomKeyEventHandler((e) => {
       if (e.type === 'keydown' && e.metaKey && e.key === 'c' && copySelection()) return false;
@@ -420,7 +464,16 @@ export function TerminalPane(props) {
     });
     connect();
     const heartbeatTimer = setInterval(heartbeat, HEARTBEAT_MS);
-    const onVisible = () => document.visibilityState === 'visible' && probe();
+    let hiddenAt = 0;
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (hiddenAt && Date.now() - hiddenAt > ASLEEP_MS) reconnectNow();
+      else probe();
+      hiddenAt = 0;
+    };
     window.addEventListener('online', probe);
     document.addEventListener('visibilitychange', onVisible);
     onCleanup(() => {
@@ -433,7 +486,17 @@ export function TerminalPane(props) {
     onCleanup(() => host.removeEventListener('paste', onPaste, true));
     const claimKeys = () => setKeyTarget(keyTarget);
     term.textarea.addEventListener('focus', claimKeys);
+    // On a phone, focus is the keyboard, and the keyboard should come up only for a tap. Every other
+    // way the textarea gets focused -- xterm's handling of a long-press contextmenu or a stray
+    // compatibility mousedown, the browser handing focus back as the page wakes -- has raised it in
+    // the middle of a scroll at one point or another, and fixing them one at a time hasn't stuck.
+    // So anything that isn't focusOnPurpose() is undone as it happens.
+    const guardFocus = () => {
+      if (isMobile() && Date.now() > focusAllowedUntil) term.blur();
+    };
+    term.textarea.addEventListener('focus', guardFocus);
     onCleanup(() => {
+      term.textarea?.removeEventListener('focus', guardFocus);
       term.textarea?.removeEventListener('focus', claimKeys);
       clearKeyTarget(keyTarget);
     });

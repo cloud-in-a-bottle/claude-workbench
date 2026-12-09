@@ -43,6 +43,17 @@ export function pasteClipboard() {
   target?.paste();
 }
 
+/** The tallest the visual viewport has been at each width (an orientation, in practice). */
+const tallest = new Map();
+
+/** Whether the on-screen keyboard looks to be up: the viewport is well short of the height it has
+ *  had at this width. There is no API that says so outright. */
+export function keyboardOpen() {
+  const vv = window.visualViewport;
+  if (!vv) return false;
+  return (tallest.get(Math.round(vv.width)) || vv.height) - vv.height > 120;
+}
+
 /** Size the page to the visual viewport. iOS Safari lays out behind the on-screen keyboard rather
  *  than above it, which would put the bottom of the terminal -- the prompt you are typing into --
  *  and the extra-keys bar out of sight. */
@@ -50,6 +61,8 @@ export function trackViewport() {
   const vv = window.visualViewport;
   if (!vv) return;
   const update = () => {
+    const width = Math.round(vv.width);
+    tallest.set(width, Math.max(tallest.get(width) || 0, vv.height));
     document.documentElement.style.setProperty('--app-height', `${vv.height}px`);
     // Safari also scrolls the page to keep the focused field in view; the layout already does that.
     if (isMobile() && window.scrollY) window.scrollTo(0, 0);

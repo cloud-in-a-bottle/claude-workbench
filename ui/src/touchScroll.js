@@ -31,7 +31,7 @@ const MIN_VELOCITY = 0.02; // px per ms
  *  between: Chrome on Android holds touchmoves back inside its own slop and coalesces the rest to
  *  frames, so a quick flick can end without the page having seen it move at all -- and was taken
  *  for a tap, raising the keyboard mid-scroll. */
-export function attachTouchScroll(host, term, send, onTap, onCopy) {
+export function attachTouchScroll(host, term, send, onTap, onCopy, onScrollStart) {
   let startX = 0;
   let startY = 0;
   // Where the finger is across, for the column a wheel event is reported at.
@@ -179,6 +179,7 @@ export function attachTouchScroll(host, term, send, onTap, onCopy) {
       clearTimeout(pressTimer);
       pressTimer = 0;
       scrolling = true;
+      onScrollStart?.();
     }
     // Ours from here on: the page has nothing to scroll, and xterm would read it as a selection.
     e.preventDefault();
@@ -212,6 +213,7 @@ export function attachTouchScroll(host, term, send, onTap, onCopy) {
       // A flick whose moves never reached the page: not a tap, and nothing to fling either.
       if (touch && moved(touch.clientX, touch.clientY)) {
         e.stopPropagation();
+        onScrollStart?.();
         scrollBy(touch.clientY - lastY);
         return;
       }

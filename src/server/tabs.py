@@ -188,6 +188,13 @@ class ServerTab:
     connected: bool = False
     alive: bool = True
     output_buf: bytearray = attr.Factory(bytearray)
+    # How many bytes of output have been trimmed off the front of output_buf, so output_buf[0] is
+    # byte number `output_trimmed` of everything the tab has ever printed. A pane that reconnects
+    # says how far it got, and is sent only the rest rather than the whole buffer again.
+    output_trimmed: int = 0
+    # Identifies this run of the tab's output, which starts over when the server restarts and
+    # restores the tab: an offset into one run means nothing in another.
+    stream_id: str = attr.Factory(lambda: secrets.token_hex(8))
     # Input the pty hasn't accepted yet. See write_to_tab(): the fd is non-blocking, so a paste
     # bigger than the pty's own buffer is held here until the program on the other end catches up.
     input_buf: bytearray = attr.Factory(bytearray)
@@ -208,11 +215,30 @@ def set_winsize(fd: int, rows: int, cols: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
 
-def record_output(buf: bytearray, data: bytes) -> None:
-    """Add pty output to a tab's replay buffer, dropping the oldest bytes once it is over _BUF_MAX."""
+def record_output(buf: bytearray, data: bytes) -> int:
+    """Add pty output to a tab's replay buffer, dropping the oldest bytes once it is over _BUF_MAX.
+    Returns how many were dropped."""
     buf.extend(data)
-    if len(buf) > _BUF_MAX:
-        del buf[: len(buf) - _BUF_MAX]
+    if len(buf) <= _BUF_MAX:
+        return 0
+    dropped = len(buf) - _BUF_MAX
+    del buf[:dropped]
+    return dropped
+
+
+def replay_from(tab: ServerTab, stream_id: str, since: int | None) -> tuple[bytes, int, bool]:
+    """What to send a pane attaching to `tab`: (bytes, the offset they start at, whether they carry
+    on from what the pane already shows).
+
+    A pane that has seen this stream up to `since` gets only what came after, as long as the buffer
+    still holds all of it. Anything else -- a new pane, a restarted server, a pane away so long the
+    buffer has moved past it -- gets the whole buffer, and has to clear its screen first.
+    """
+    start = tab.output_trimmed
+    end = start + len(tab.output_buf)
+    if since is not None and stream_id == tab.stream_id and start <= since <= end:
+        return bytes(tab.output_buf[since - start :]), since, True
+    return bytes(tab.output_buf), start, False
 
 
 def replay_frames(buf: bytes) -> Iterator[bytes]:
@@ -257,7 +283,7 @@ def start_tab_reader(tab: ServerTab) -> None:
             persist_tabs()
             _queue_for_client(tab, None)
             return
-        record_output(tab.output_buf, data)
+        tab.output_trimmed += record_output(tab.output_buf, data)
         _queue_for_client(tab, data)
 
     loop.add_reader(tab.master_fd, on_readable)
@@ -619,6 +645,11 @@ async def handle_terminal_ws(socket: WebSocket[Any, Any, Any]) -> None:
     if tab is None:
         return
     client_id = socket.query_params.get("client") or ""
+    stream_id = socket.query_params.get("stream") or ""
+    try:
+        since: int | None = int(socket.query_params.get("since") or "")
+    except ValueError:
+        since = None
     if tab.lock.locked() and client_id and client_id == tab.client_id:
         # This same pane is still attached as far as we know: its old connection died without a
         # close reaching us. That one is dead, so take the tab back from it.
@@ -641,7 +672,6 @@ async def handle_terminal_ws(socket: WebSocket[Any, Any, Any]) -> None:
         kick = asyncio.Event()
         tab.kick_event = kick
         q: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=512)
-        tab.client_queue = q
 
         # Wait for the client's initial resize before replaying the output buffer.
         # The client always sends resize in ws.onopen (active tabs use measured size,
@@ -669,7 +699,17 @@ async def handle_terminal_ws(socket: WebSocket[Any, Any, Any]) -> None:
                 # already split at arbitrary read boundaries, so the client handles a split the same
                 # way either way. Replayed from in here, alongside kick_watcher, so a kick can still
                 # cut off a client whose connection stalled halfway through it.
-                for frame in replay_frames(bytes(tab.output_buf)):
+                #
+                # The queue starts taking output at the same moment the buffer is read, with no await
+                # in between, so each byte reaches the client exactly once: attached any earlier,
+                # output printed while waiting for the resize arrived both ways and was shown twice.
+                replay, offset, resume = replay_from(tab, stream_id, since)
+                tab.client_queue = q
+                if not tab.alive:
+                    q.put_nowait(None)
+                header = {"type": "replay", "stream": tab.stream_id, "offset": offset, "resume": resume}
+                await socket.send_data(b"\x01" + json.dumps(header).encode(), mode="binary")
+                for frame in replay_frames(replay):
                     await socket.send_data(b"\x00" + frame, mode="binary")
                 while True:
                     chunk = await q.get()
