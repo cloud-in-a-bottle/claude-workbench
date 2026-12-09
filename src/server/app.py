@@ -22,6 +22,8 @@ from server.remote_services import refresh_gh_auth_periodically
 from server.remote_services import seed_gh_auth
 from server.remote_services import seed_oh_config
 from server.routes.agents import workspace_agents
+from server.routes.claude_md import get_claude_md
+from server.routes.claude_md import update_claude_md
 from server.routes.common import NO_CACHE
 from server.routes.editor import editor_proxy
 from server.routes.editor import list_editors
@@ -99,6 +101,8 @@ app = Litestar(
         update_ui_settings,
         get_settings,
         update_settings,
+        get_claude_md,
+        update_claude_md,
         list_projects,
         create_project,
         update_project,

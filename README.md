@@ -12,7 +12,7 @@ You work in **projects** and **workspaces** — see [Projects and workspaces](#p
   subscription via `claude auth login`. Chosen per workspace — see [Billing](#billing-api-key-or-claude-subscription).
 - A clone of `https://github.com/imbue-openhost/openhost` placed at `~/openhost` on first container start (override with `OPENHOST_REPO_URL` or `OPENHOST_DIR` env vars).
 - A Claude Code skill at `~/.claude/skills/openhost/` that points Claude at the curated docs in the local openhost clone.
-- Global Claude instructions at `~/.claude/CLAUDE.md`, which Claude reads in every workspace. It's a symlink to `claude-home/CLAUDE.md` in this repo, so app updates ship new text automatically. Your own additions go in `~/.claude/CLAUDE.local.md`, which the bundled file imports and the entrypoint never overwrites (an existing `~/.claude/CLAUDE.md` is moved there on first start rather than replaced).
+- Global Claude instructions at `~/.claude/CLAUDE.md`, which Claude reads in every workspace. It's a symlink to `claude-home/CLAUDE.md` in this repo, so app updates ship new text automatically. Your own additions go in `~/.claude/CLAUDE.local.md` (editable from a terminal or under **Your Claude instructions** in Settings), which the bundled file imports and the entrypoint never overwrites (an existing `~/.claude/CLAUDE.md` is moved there on first start rather than replaced).
 - `podman`, which really does run containers from in here, nested inside the rootless podman container the workbench itself is — with some sharp edges. See [Podman inside the workbench](#podman-inside-the-workbench).
 - A checkout of this repo at `~/claude-code-container`, so you can work on the workbench from inside the workbench (override with `WORKBENCH_REPO_URL` or `WORKBENCH_DIR`). See the warning below before editing it.
 
@@ -222,6 +222,8 @@ GET    /api/workspaces/status                 git status of every live workspace
 GET    /api/workspaces/agents                 what Claude is doing in each workspace
 GET    /api/settings                          billing default, and what each mode can bill to
 POST   /api/settings        {default_billing}
+GET    /api/claude-md                         ~/.claude/CLAUDE.local.md, with a version hash
+PUT    /api/claude-md       {content, version}   409 (with the current file) if it changed since
 ```
 
 ## The UI
