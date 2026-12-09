@@ -589,3 +589,59 @@ def test_a_ping_is_answered(monkeypatch: pytest.MonkeyPatch) -> None:
         asyncio.run(asyncio.wait_for(ping_and_wait(), timeout=2))
     finally:
         os.close(tab.master_fd)
+
+
+def _replay_tab(output: bytes, trimmed: int = 0) -> ServerTab:
+    tab = ServerTab(id="resuming", label="t", master_fd=-1, proc=MagicMock())
+    tab.output_buf.extend(output)
+    tab.output_trimmed = trimmed
+    return tab
+
+
+def test_a_reconnecting_pane_gets_only_what_it_missed() -> None:
+    """A phone whose screen went off reconnects on waking. It used to be sent the whole buffer --
+    megabytes of a Claude session's redraws -- and watch it all replay from the top."""
+    tab = _replay_tab(b"0123456789", trimmed=100)
+    assert tabs_module.replay_from(tab, tab.stream_id, 104) == (b"456789", 104, True)
+    assert tabs_module.replay_from(tab, tab.stream_id, 110) == (b"", 110, True)
+
+
+def test_a_pane_the_buffer_cannot_resume_gets_everything() -> None:
+    tab = _replay_tab(b"0123456789", trimmed=100)
+    everything = (b"0123456789", 100, False)
+    assert tabs_module.replay_from(tab, "", None) == everything  # a new pane
+    assert tabs_module.replay_from(tab, "other-run", 104) == everything  # the server restarted
+    assert tabs_module.replay_from(tab, tab.stream_id, 99) == everything  # trimmed off already
+    assert tabs_module.replay_from(tab, tab.stream_id, 111) == everything  # ahead of the tab?
+
+
+def test_trimming_the_buffer_keeps_count_of_what_went() -> None:
+    buf = bytearray(b"x" * tabs_module._BUF_MAX)
+    assert tabs_module.record_output(buf, b"abc") == 3
+    assert tabs_module.record_output(bytearray(), b"abc") == 0
+
+
+def test_the_replay_is_announced_before_any_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tabs_module, "set_winsize", lambda *a: None)
+    tab = _tab_with_output()
+    sent: list[bytes] = []
+
+    async def record(data: bytes) -> None:
+        sent.append(data)
+
+    async def attach() -> None:
+        sock = _FakeTerminalSocket(tab.id, record)
+        sock.query_params = {"tab": tab.id, "stream": tab.stream_id, "since": str(len(tab.output_buf) - 5)}
+        task = asyncio.create_task(tabs_module.handle_terminal_ws(sock))  # type: ignore[arg-type]
+        while len(sent) < 2:
+            await asyncio.sleep(0.01)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    try:
+        asyncio.run(asyncio.wait_for(attach(), timeout=2))
+        header = json.loads(sent[0][1:])
+        assert header["type"] == "replay" and header["resume"] is True
+        assert sent[1] == b"\x00xxxxx"
+    finally:
+        os.close(tab.master_fd)
