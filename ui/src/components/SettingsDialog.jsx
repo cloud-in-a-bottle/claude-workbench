@@ -1,10 +1,12 @@
 import { Show, createSignal, onCleanup, onMount } from 'solid-js';
 
 import { BILLING_LABELS } from '../billing';
+import { ClaudeMdEditor } from './ClaudeMdEditor';
 import { refreshSettings, saveArchiveRetention, saveDefaultBilling, state } from '../store';
 
 /** The settings page: which billing mode new workspaces get, whether each mode has anything to
- *  bill to, and how long archived workspaces are kept before they are deleted. The subscription half is where `claude auth login` gets explained, since that is
+ *  bill to, how long archived workspaces are kept before they are deleted, and the user's own
+ *  global Claude instructions. The subscription half is where `claude auth login` gets explained, since that is
  *  the one credential the workbench can't fetch for you.
  *
  *  Reads through to the server on open — the login state lives in ~/.claude and can change from
@@ -13,6 +15,7 @@ import { refreshSettings, saveArchiveRetention, saveDefaultBilling, state } from
 export function SettingsDialog(props) {
   const [error, setError] = createSignal('');
   const [checking, setChecking] = createSignal(false);
+  const [claudeMdDirty, setClaudeMdDirty] = createSignal(false);
   const settings = () => state.settings;
   const subscription = () => settings()?.subscription;
 
@@ -52,15 +55,20 @@ export function SettingsDialog(props) {
     }
   }
 
+  function close() {
+    if (claudeMdDirty() && !window.confirm('Discard your unsaved changes to the Claude instructions?')) return;
+    props.onClose();
+  }
+
   onMount(() => {
     recheck();
-    const onKey = (e) => e.key === 'Escape' && props.onClose();
+    const onKey = (e) => e.key === 'Escape' && close();
     window.addEventListener('keydown', onKey);
     onCleanup(() => window.removeEventListener('keydown', onKey));
   });
 
   return (
-    <div id="wb-modal-backdrop" onClick={(e) => e.target.id === 'wb-modal-backdrop' && props.onClose()}>
+    <div id="wb-modal-backdrop" onClick={(e) => e.target.id === 'wb-modal-backdrop' && close()}>
       <div class="wb-modal wb-settings">
         <h2>Settings</h2>
 
@@ -101,6 +109,11 @@ export function SettingsDialog(props) {
             An archived workspace's directory is deleted for good once it has been archived this
             long, along with any work in it that was never pushed. 0 keeps them forever.
           </p>
+        </section>
+
+        <section>
+          <h3>Your Claude instructions</h3>
+          <ClaudeMdEditor onDirty={setClaudeMdDirty} />
         </section>
 
         <section>
@@ -161,7 +174,7 @@ export function SettingsDialog(props) {
           <button class="wb-btn" type="button" disabled={checking()} onClick={recheck}>
             {checking() ? 'Checking…' : 'Check again'}
           </button>
-          <button class="wb-btn" type="button" onClick={props.onClose}>
+          <button class="wb-btn" type="button" onClick={close}>
             Done
           </button>
         </div>

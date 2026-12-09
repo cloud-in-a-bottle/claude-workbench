@@ -7,6 +7,7 @@ import pytest
 
 from server import agent_status
 from server import billing
+from server import claude_md
 from server import claude_sessions
 from server import pasted_images
 from server import remote_services
@@ -62,6 +63,7 @@ _STATE_PATHS: tuple[tuple[Any, str, str], ...] = (
     (retention, "RETENTION_PATH", ".workbench/archive-retention.json"),
     (pasted_images, "PASTED_IMAGES_DIR", ".workbench/pasted-images"),
     (claude_sessions, "CLAUDE_PROJECTS_DIR", ".claude/projects"),
+    (claude_md, "CLAUDE_LOCAL_MD_PATH", ".claude/CLAUDE.local.md"),
     (remote_services, "GH_HOSTS_PATH", ".config/gh/hosts.yml"),
     (remote_services, "GH_MANAGED_MARKER", ".workbench/gh-auth-managed"),
     (remote_services, "GIT_CONFIG_PATH", ".gitconfig"),

@@ -9,7 +9,10 @@ async function result(resp, method, url) {
     data = null; // an error page from somewhere in front of us, not the app
   }
   if (!resp.ok) {
-    throw new Error((data && (data.message || data.error)) || `${method} ${url} failed (${resp.status})`);
+    const err = new Error((data && (data.message || data.error)) || `${method} ${url} failed (${resp.status})`);
+    err.status = resp.status;
+    err.data = data;
+    throw err;
   }
   return data;
 }
@@ -91,6 +94,12 @@ export const saveUiSettings = (patch) => request('POST', '/api/ui/settings', pat
  *  request to make on demand rather than on a poll. */
 export const getSettings = () => request('GET', '/api/settings');
 export const saveSettings = (patch) => request('POST', '/api/settings', patch);
+
+/** The user's own global Claude instructions, ~/.claude/CLAUDE.local.md. A save carries the
+ *  `version` it was loaded at, and fails with a 409 (whose `data.current` is the file as it now
+ *  is) if the file was changed elsewhere in the meantime. */
+export const getClaudeMd = () => request('GET', '/api/claude-md');
+export const saveClaudeMd = (content, version) => request('PUT', '/api/claude-md', { content, version });
 
 export const listEditors = () => request('GET', '/api/editor');
 export const startEditor = (workspaceId) => request('POST', '/api/editor', { workspace_id: workspaceId });
