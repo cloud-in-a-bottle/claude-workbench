@@ -11,6 +11,7 @@ from server import claude_md
 from server import claude_sessions
 from server import pasted_images
 from server import remote_services
+from server import side_panel
 from server import tab_store
 from server import tabs
 from server import ui_settings
@@ -57,6 +58,7 @@ _STATE_PATHS: tuple[tuple[Any, str, str], ...] = (
     (tab_store, "TABS_PATH", ".workbench/tabs.json"),
     (agent_status, "AGENT_STATUS_DIR", ".workbench/agent-status"),
     (ui_settings, "UI_SETTINGS_PATH", ".workbench/ui.json"),
+    (side_panel, "SIDE_PANELS_PATH", ".workbench/side-panels.json"),
     (linear_runs, "RUNS_PATH", ".workbench/linear-runs.json"),
     (billing, "BILLING_PATH", ".workbench/billing.json"),
     (archive_store, "ARCHIVE_PATH", ".workbench/archive.json"),

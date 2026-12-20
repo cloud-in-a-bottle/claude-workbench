@@ -12,15 +12,11 @@ media.addEventListener('change', (e) => setIsMobile(e.matches));
  *  every visit should open on the terminal. */
 const [drawerOpen, setDrawerOpen] = createSignal(false);
 
-/** On a phone the side panel takes the terminal's place rather than sitting beside it, so it only
- *  shows when tapped open, never because Claude pointed it somewhere. */
-const [mobilePanelOpen, setMobilePanelOpen] = createSignal(false);
-
 /** The Ctrl key on the extra-keys bar. Sticky: tap it, then the next letter typed is sent as a
  *  control character. */
 const [ctrlArmed, setCtrlArmed] = createSignal(false);
 
-export { isMobile, drawerOpen, setDrawerOpen, mobilePanelOpen, setMobilePanelOpen, ctrlArmed, setCtrlArmed };
+export { isMobile, drawerOpen, setDrawerOpen, ctrlArmed, setCtrlArmed };
 
 /** The terminal the extra-keys bar types into: whichever one last had the keyboard. */
 let target = null;

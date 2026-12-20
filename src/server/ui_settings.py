@@ -16,14 +16,10 @@ THEMES = ("dark", "solarized-light", "solarized-dark")
 
 @attr.s(auto_attribs=True, frozen=True)
 class UiSettings:
-    side_panel: bool = False
     theme: str = DEFAULT_THEME
-    # What the side panel shows. Server-side, unlike the panel's width, so that Claude can point it
-    # at a dev server it just started; None until anyone has, and the panel shows its home page.
-    side_panel_url: str | None = None
 
-    def to_json(self) -> dict[str, bool | str | None]:
-        return {"side_panel": self.side_panel, "theme": self.theme, "side_panel_url": self.side_panel_url}
+    def to_json(self) -> dict[str, str]:
+        return {"theme": self.theme}
 
 
 def load_ui_settings() -> UiSettings:
@@ -36,14 +32,12 @@ def load_ui_settings() -> UiSettings:
     if not UI_SETTINGS_PATH.exists():
         return UiSettings()
     raw = json.loads(UI_SETTINGS_PATH.read_text())
-    # .get() so a file written by an older build (before a setting existed) still loads.
+    # .get() so a file written by an older build (before a setting existed) still loads. Keys this
+    # build no longer has -- the side panel used to be a global setting here -- are left alone.
     theme = str(raw.get("theme", DEFAULT_THEME))
     if theme not in THEMES:
         raise ValueError(f"unknown theme {theme!r} in {UI_SETTINGS_PATH}; expected one of {', '.join(THEMES)}")
-    url = raw.get("side_panel_url")
-    return UiSettings(
-        side_panel=bool(raw.get("side_panel", False)), theme=theme, side_panel_url=None if url is None else str(url)
-    )
+    return UiSettings(theme=theme)
 
 
 def save_ui_settings(settings: UiSettings) -> None:

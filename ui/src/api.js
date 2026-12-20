@@ -104,3 +104,9 @@ export const saveClaudeMd = (content, version) => request('PUT', '/api/claude-md
 export const listEditors = () => request('GET', '/api/editor');
 export const startEditor = (workspaceId) => request('POST', '/api/editor', { workspace_id: workspaceId });
 export const stopEditor = (workspaceId) => request('DELETE', `/api/editor/${workspacePath(workspaceId)}`);
+
+/** The side-by-side panels, one per workspace at most. `url` is null for the panel's home page. */
+export const listSidePanels = () => request('GET', '/api/side-panel');
+export const showSidePanel = (workspaceId, url) =>
+  request('POST', '/api/side-panel', { workspace_id: workspaceId, url });
+export const closeSidePanel = (workspaceId) => request('DELETE', `/api/side-panel/${workspacePath(workspaceId)}`);

@@ -1,8 +1,7 @@
 import { Show, createSignal } from 'solid-js';
 
 import * as api from '../api';
-import { hidden as panelHidden, setHidden as setPanelHidden, enabled as sidePanelEnabled } from '../sidePanel';
-import { isMobile, mobilePanelOpen, setDrawerOpen, setMobilePanelOpen } from '../mobile';
+import { isMobile, setDrawerOpen } from '../mobile';
 import { activeTabs, activeWorkspace, adoptTab, newTab, requestEditor, sidebarHidden, state, toggleSidebar } from '../store';
 import { Menu } from './Menu';
 import { ThemePicker } from './ThemePicker';
@@ -58,22 +57,6 @@ export function TopBar() {
         </Show>
       </Show>
       <div id="topbar-actions">
-        <Show when={!isMobile() && sidePanelEnabled() && panelHidden()}>
-          <button class="bar-btn" type="button" title="Show the side panel" onClick={() => setPanelHidden(false)}>
-            &#9723; panel
-          </button>
-        </Show>
-        <Show when={isMobile() && sidePanelEnabled()}>
-          <button
-            class="bar-btn"
-            classList={{ active: mobilePanelOpen() }}
-            type="button"
-            title={mobilePanelOpen() ? 'Back to the terminal' : 'Show the side panel'}
-            onClick={() => setMobilePanelOpen(!mobilePanelOpen())}
-          >
-            {mobilePanelOpen() ? 'terminal' : 'panel'}
-          </button>
-        </Show>
         <Show when={!isMobile()}>
           <ThemePicker />
         </Show>

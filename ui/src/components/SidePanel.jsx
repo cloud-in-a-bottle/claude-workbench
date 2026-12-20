@@ -1,70 +1,48 @@
-import { Show, createEffect, onCleanup } from 'solid-js';
+import { createEffect, on, onCleanup } from 'solid-js';
 
-import {
-  DEFAULT_SIDE,
-  HOME_URL,
-  hidden,
-  setHidden,
-  setUrl,
-  setWidth,
-  url,
-  width,
-} from '../sidePanel';
-import { isMobile, mobilePanelOpen, setMobilePanelOpen } from '../mobile';
+import { HOME_URL, closeSidePanel, showInSidePanel, sidePanel } from '../sidePanel';
 import { theme } from '../store';
 
-/** A resizable pane beside the terminal that loads any URL in an iframe.
- *
- *  The terminal is refitted by dispatching a window resize event rather than reaching into the
- *  panes: every TerminalPane already listens for exactly that. */
-export function SidePanel() {
+/** A workspace's side-by-side panel: a URL bar over an iframe, in a dockview panel beside its
+ *  terminals. What it shows is the server's to say (see sidePanel.js); this only displays it. */
+export function SidePanel(props) {
   let frame;
   let input;
 
-  const relayout = () => window.dispatchEvent(new Event('resize'));
+  const panel = () => sidePanel(props.workspaceId);
+  const src = () => panel()?.url || HOME_URL;
 
-  function startDrag(e) {
-    e.preventDefault();
-    document.body.classList.add('sp-dragging');
-    const onMove = (ev) => {
-      setWidth(window.innerWidth - ev.clientX);
-      relayout();
-    };
-    const onUp = () => {
-      document.body.classList.remove('sp-dragging');
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      relayout();
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }
-
-  function onDividerKey(e) {
-    const step = e.shiftKey ? 60 : 15;
-    if (e.key === 'ArrowLeft') setWidth(width() + step);
-    else if (e.key === 'ArrowRight') setWidth(width() - step);
-    else return;
-    e.preventDefault();
-    relayout();
-  }
+  // Navigated on every revision, not just on a new URL: being shown again at the same URL means
+  // whatever is behind it was restarted, and the page should be reloaded to match.
+  createEffect(
+    on(
+      () => panel()?.revision,
+      (revision) => {
+        if (revision !== undefined) frame.src = src();
+      },
+    ),
+  );
 
   function navigate(e) {
     e.preventDefault();
     const value = input.value.trim();
-    if (value) setUrl(value);
+    if (!value) return;
+    showInSidePanel(props.workspaceId, value).catch((err) => console.warn('could not show the URL', err));
   }
 
-  // On a phone the panel stands in for the terminal instead of sharing the row with it.
-  const shown = () => (isMobile() ? mobilePanelOpen() : !hidden());
-  const hide = () => (isMobile() ? setMobilePanelOpen(false) : setHidden(true));
+  function reload() {
+    try {
+      frame.contentWindow.location.reload();
+    } catch (_) {
+      frame.src = src(); // cross-origin: the frame won't let us in, but a fresh src is as good
+    }
+  }
 
-  // Hiding or resizing changes how much room the terminal has.
-  createEffect(() => {
-    shown();
-    width();
-    queueMicrotask(relayout);
-  });
+  /** The page is wanted in a real tab now, so the panel has done its job and goes away. */
+  function openInTab() {
+    window.open(src(), '_blank');
+    closeSidePanel(props.workspaceId).catch((err) => console.warn('could not close the side panel', err));
+  }
 
   // The panel's home page is a separate same-origin document, so it can be restyled in place. Only
   // the workbench's own pages, though: a dev server behind /proxy/ is same-origin too, and its
@@ -86,34 +64,17 @@ export function SidePanel() {
   });
 
   return (
-    <Show when={shown()}>
-      <Show when={!isMobile()}>
-        <div
-          id="sp-divider"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize side panel"
-          tabIndex={0}
-          onMouseDown={startDrag}
-          onDblClick={() => setWidth(DEFAULT_SIDE)}
-          onKeyDown={onDividerKey}
-        />
-      </Show>
-      <aside id="sp-side" style={{ flex: isMobile() ? '1 1 auto' : `0 0 ${width()}px` }}>
-        <form id="sp-bar" onSubmit={navigate}>
-          <input id="sp-url" ref={input} value={url()} spellcheck={false} aria-label="Side panel URL" />
-          <button class="sp-btn" type="button" title="Reload" onClick={() => frame.contentWindow.location.reload()}>
-            &#8635;
-          </button>
-          <button class="sp-btn" type="button" title="Open in new tab" onClick={() => window.open(url(), '_blank')}>
-            &#8599;
-          </button>
-          <button class="sp-btn" type="button" title="Hide panel" onClick={hide}>
-            &times;
-          </button>
-        </form>
-        <iframe id="sp-frame" ref={frame} src={url() || HOME_URL} title="Side panel" />
-      </aside>
-    </Show>
+    <div class="side-panel">
+      <form class="side-panel-bar" onSubmit={navigate}>
+        <input class="side-panel-url" ref={input} value={panel()?.url || ''} spellcheck={false} aria-label="Side panel URL" />
+        <button class="sp-btn" type="button" title="Reload" onClick={reload}>
+          &#8635;
+        </button>
+        <button class="sp-btn" type="button" title="Open in a new tab and close this panel" onClick={openInTab}>
+          &#8599;
+        </button>
+      </form>
+      <iframe class="side-panel-frame" ref={frame} title={`side panel for ${props.workspaceId}`} />
+    </div>
   );
 }

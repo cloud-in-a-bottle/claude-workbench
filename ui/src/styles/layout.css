@@ -55,8 +55,6 @@ body { display: flex; flex-direction: row; }
 #theme-picker:hover { color: var(--bright); border-color: var(--btn-border); }
 #theme-picker:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-#sp-split { flex: 1; display: flex; min-height: 0; }
-#sp-left { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 #terminal-layout { flex: 1; min-height: 0; position: relative; }
 /* One per workspace open in the page, all the same size; see TerminalLayout. Hidden ones keep
    their layout (so their terminals keep their size) and can't take focus or clicks. */

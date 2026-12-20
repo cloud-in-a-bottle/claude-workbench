@@ -278,16 +278,17 @@ dockview's own chrome needs neither: `ui/src/styles/dockview.css` maps its CSS v
 
 The server renders `data-theme` into the page, so there's no flash of the wrong colours before the app boots. Adding a scheme means touching `THEMES` in `ui_settings.py`, `themes.css`, and `ui/src/themes.js` — a test asserts those three lists agree, so a half-added theme fails rather than rendering unstyled.
 
-### Side-by-side panel (opt-in)
+### Side-by-side panel
 
-A resizable pane beside the terminal that loads any URL in an iframe — mainly for watching a dev server running in the container, or another openhost app, while you work. It's off by default. The easiest way to use it is the bundled skill: `/side-by-side` in Claude Code, or just ask Claude to show you what it's running. Under the hood:
+A **preview** panel in a workspace's layout that loads any URL in an iframe — mainly for watching a dev server running in the container, or another openhost app, while you work. It opens as a pane to the right of the workspace's terminals, and from there it's a dockview panel like the editor: drag it into a tab group, split it off again, close it with the tab's ×, and the arrangement is remembered with the rest of the workspace. Each workspace has its own, and a workspace with none shows nothing. The easiest way to open one is the bundled skill: `/side-by-side` in Claude Code, or just ask Claude to show you what it's running. Under the hood:
 
 ```
-POST /api/ui/settings   { "side_panel": true, "side_panel_url": "/absproxy/5173/" }
-GET  /api/ui/settings   -> { "side_panel": true, "theme": "...", "side_panel_url": "/absproxy/5173/" }
+POST   /api/side-panel                       { "workspace_id": "proj/main", "url": "/absproxy/5173/" }
+GET    /api/side-panel                       -> { "panels": [{ "workspace_id": "proj/main", "url": "...", "revision": 3 }] }
+DELETE /api/side-panel/<project>/<workspace>
 ```
 
-Both settings are stored in `$HOME/.workbench/ui.json`, so they survive container rebuilds, and an open page polls them every few seconds — no reload needed. Changing `side_panel_url` from outside shows the panel even if it was hidden; typing in the panel's URL bar saves there too, so the two never fight. Drag the divider to resize, or double-click it to reset; it's focusable, with arrow keys (Shift for larger steps). Width and visibility are per browser, in `localStorage`, and **◻ panel** in the top bar brings a hidden pane back.
+The panels live in `$HOME/.workbench/side-panels.json`, so they survive container rebuilds, and an open page polls the listing every few seconds — no reload needed. A workspace's panel opens (or comes to the front) when something posts a URL for it, and the `revision` goes up on every post, so posting the *same* URL again brings it forward and reloads it, which is what you want after restarting the server behind it. Typing in the panel's URL bar posts there too, so the two never fight. `↗` opens the URL in a real browser tab and closes the panel, since it has done its job; closing the tab, like closing a terminal's tab, closes it for every browser looking at that workspace. Deleting a workspace forgets its panel; archiving one keeps it, like the rest of its layout.
 
 #### Previewing a dev server
 

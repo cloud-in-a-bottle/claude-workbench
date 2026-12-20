@@ -2,6 +2,7 @@ import { batch, createSignal } from 'solid-js';
 import { createStore, produce, reconcile } from 'solid-js/store';
 
 import * as api from './api';
+import { refreshSidePanels } from './sidePanel';
 import { DEFAULT_THEME, THEMES } from './themes';
 
 const bootstrap = window.__WORKBENCH__ || {};
@@ -388,7 +389,9 @@ export async function unarchiveWorkspace(workspaceId) {
 }
 
 export async function init() {
-  await refreshProjects();
+  // The side panels too, before any workspace is opened: a layout restores its panel from the
+  // listing, and sweeps one the listing doesn't have.
+  await Promise.all([refreshProjects(), refreshSidePanels()]);
   // Before the restore below, not after it. Nothing about the sidebar's dots depends on which
   // workspace is being reopened, while the restore spawns terminals and is the likeliest step
   // here to fail or to take its time -- and when it did, the poll never started at all and every
