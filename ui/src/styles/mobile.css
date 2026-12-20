@@ -102,14 +102,11 @@ body.mobile .wb-dockview { --dv-tabs-and-actions-container-height: 36px; }
 .extra-key:active { background: var(--hover-bg); color: var(--bright); }
 .extra-key.armed { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 
-/* ---- side panel: over the terminal, not beside it --------------------------- */
+/* ---- side panel: a dockview tab like any other; only its controls grow ---------- */
 
-/* Laid over the terminal rather than replacing it, so the terminal keeps its size and nothing
- * behind it reflows while the panel is up. */
-body.mobile #sp-split { position: relative; }
-body.mobile #sp-side { position: absolute; inset: 0; z-index: 20; }
-body.mobile #sp-bar { padding: 6px; }
-body.mobile #sp-url { font-size: 16px; padding: 6px 8px; }
+body.mobile .side-panel-bar { padding: 6px; }
+/* 16px or iOS zooms the page in on focus. */
+body.mobile .side-panel-url { font-size: 16px; padding: 6px 8px; }
 body.mobile .sp-btn { font-size: 18px; padding: 4px 10px; }
 
 /* ---- dialogs and menus ---------------------------------------------------- */

@@ -48,6 +48,9 @@ from server.routes.projects import unarchive_workspace_route
 from server.routes.projects import update_project
 from server.routes.settings import get_settings
 from server.routes.settings import update_settings
+from server.routes.side_panel import close_side_panel
+from server.routes.side_panel import list_side_panels
+from server.routes.side_panel import show_side_panel
 from server.routes.status import workspace_status
 from server.routes.tabs import create_tab
 from server.routes.tabs import delete_tab
@@ -127,6 +130,9 @@ app = Litestar(
         start_editor,
         stop_editor,
         editor_proxy,
+        list_side_panels,
+        show_side_panel,
+        close_side_panel,
         preview_proxy,
         preview_absproxy,
         terminal_ws,

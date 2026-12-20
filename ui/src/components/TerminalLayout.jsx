@@ -3,8 +3,11 @@ import '@arminmajerie/dockview-solid/styles/dockview.css';
 import { For, Show, createEffect, on, onCleanup, untrack } from 'solid-js';
 
 import * as api from '../api';
+import { isMobile } from '../mobile';
+import { closeSidePanel, sidePanel, sidePanelsLoaded } from '../sidePanel';
 import { closeTab, editorRequests, newTab, state, takeFocusTab, workspaceTabs } from '../store';
 import { EditorPane } from './EditorPane';
+import { SidePanel } from './SidePanel';
 import { TerminalPane } from './TerminalPane';
 
 // A dockview theme is just a class name holding its CSS variables. Ours maps them onto the
@@ -15,17 +18,25 @@ const WORKBENCH_THEME = { name: 'workbench', className: 'wb-dockview', dndPanelO
 const layoutKey = (workspaceId) => `workbench.layout.${workspaceId}`;
 const SAVE_DEBOUNCE_MS = 400;
 
-// Editor panels are keyed by the workspace they show, which both keeps them out of the terminal
-// reconcile below and means a workspace can only ever have the one.
+// Editor and side panels are keyed by the workspace they show, which both keeps them out of the
+// terminal reconcile below and means a workspace can only ever have one of each.
 const EDITOR_PREFIX = 'editor:';
+const SIDE_PANEL_PREFIX = 'side-panel:';
 // dockview detaches a hidden panel's DOM by default, and re-attaching an <iframe> anywhere else in
 // the document reloads it — so every switch between the terminal tab and the editor tab silently
 // restarted VS Code, losing the cursor, unsaved buffers and any terminal running inside it. The
 // 'always' renderer keeps the panel in one stable overlay container instead, which is what this
-// option exists for. Terminals don't need it: xterm re-measures itself when it comes back.
-const EDITOR_RENDERER = 'always';
+// option exists for. The side panel is an iframe too. Terminals don't need it: xterm re-measures
+// itself when it comes back.
+const IFRAME_RENDERER = 'always';
+// Opened as a split to the right of everything, side by side with the terminals as the name says;
+// dragging it into a tab group afterwards is remembered with the rest of the layout. On a phone
+// there is no room for two columns, so there it opens as a tab in the current group instead.
+const SIDE_PANEL_WIDTH = 460;
 const editorPanelId = (workspaceId) => EDITOR_PREFIX + workspaceId;
 const isEditorPanel = (panelId) => panelId.startsWith(EDITOR_PREFIX);
+const sidePanelId = (workspaceId) => SIDE_PANEL_PREFIX + workspaceId;
+const isSidePanel = (panelId) => panelId.startsWith(SIDE_PANEL_PREFIX);
 
 /** The terminal area: one layout per workspace open in the page, stacked on top of each other,
  *  with only the active one showing.
@@ -65,11 +76,12 @@ export function TerminalLayout() {
   );
 }
 
-/** One workspace's dockview layout, whose panels are its terminals (and its editor).
+/** One workspace's dockview layout, whose panels are its terminals (and its editor, and its side
+ *  panel).
  *
- *  The store stays the source of truth for *which* terminals exist; dockview owns where they sit.
- *  An effect reconciles the two, and the arrangement is saved per workspace so a reload comes back
- *  to the same split. */
+ *  The store stays the source of truth for *which* terminals exist, and the server's listing for
+ *  whether there is a side panel; dockview owns where they sit. An effect reconciles the two, and
+ *  the arrangement is saved per workspace so a reload comes back to the same split. */
 function WorkspaceLayout(props) {
   const workspaceId = props.workspaceId;
   const isActive = () => state.activeWorkspaceId === workspaceId;
@@ -87,6 +99,9 @@ function WorkspaceLayout(props) {
   let pendingPlacement = null;
   // Panels we remove ourselves; their terminals are already gone, so closing must not kill twice.
   const removingSilently = new Set();
+  // The side panel revision last reconciled. A newer one brings the panel forward; the first one
+  // seen does not, or a reload would take the front tab away from whatever the layout restored.
+  let sidePanelRevision;
 
   function writeLayout() {
     clearTimeout(saveTimer);
@@ -154,10 +169,11 @@ function WorkspaceLayout(props) {
     // Editor panels answer to nothing in the store, so they are not swept up here.
     for (const panel of [...dock.panels]) {
       if (isEditorPanel(panel.id)) {
-        // A layout saved before EDITOR_RENDERER existed brings its editor back on the default one.
-        if (panel.api.renderer !== EDITOR_RENDERER) panel.api.setRenderer(EDITOR_RENDERER);
+        // A layout saved before IFRAME_RENDERER existed brings its editor back on the default one.
+        if (panel.api.renderer !== IFRAME_RENDERER) panel.api.setRenderer(IFRAME_RENDERER);
         continue;
       }
+      if (isSidePanel(panel.id)) continue; // answers to the server's listing, below
       if (!tabs.some((t) => t.id === panel.id)) removeSilently(panel);
     }
     for (const tab of tabs) {
@@ -176,6 +192,36 @@ function WorkspaceLayout(props) {
     // taking it clears it, and this effect has no business re-running over that.
     const focusId = untrack(() => takeFocusTab(tabs));
     if (focusId) dock.getPanel(focusId)?.api.setActive();
+
+    reconcileSidePanel();
+  }
+
+  /** One side panel while the server lists one for this workspace, none otherwise. Tracked from
+   *  reconcile(), so it also runs once the layout has been restored. */
+  function reconcileSidePanel() {
+    if (!sidePanelsLoaded()) return;
+    const wanted = sidePanel(workspaceId);
+    const existing = dock.getPanel(sidePanelId(workspaceId));
+    if (!wanted) {
+      // Closed elsewhere -- another browser, the ↗ button, the API. Nothing to tell the server.
+      if (existing) removeSilently(existing);
+      sidePanelRevision = undefined;
+      return;
+    }
+    if (!existing) {
+      dock.addPanel({
+        id: sidePanelId(workspaceId),
+        component: 'sidePanel',
+        title: 'preview',
+        renderer: IFRAME_RENDERER,
+        params: { workspaceId },
+        ...(isMobile() ? {} : { position: { direction: 'right' }, initialWidth: SIDE_PANEL_WIDTH }),
+      });
+    } else if (sidePanelRevision !== undefined && wanted.revision !== sidePanelRevision) {
+      // Pointed somewhere (again) on purpose, so show it.
+      existing.api.setActive();
+    }
+    sidePanelRevision = wanted.revision;
   }
 
   /** Open a terminal, in `group` when one is given. */
@@ -197,7 +243,7 @@ function WorkspaceLayout(props) {
       id: editorPanelId(workspaceId),
       component: 'editor',
       title: 'editor',
-      renderer: EDITOR_RENDERER,
+      renderer: IFRAME_RENDERER,
       params: { workspaceId },
     });
   }
@@ -217,6 +263,12 @@ function WorkspaceLayout(props) {
         api.stopEditor(panel.id.slice(EDITOR_PREFIX.length)).catch(() => {});
         return;
       }
+      if (isSidePanel(panel.id)) {
+        // Closing the tab closes the panel for every browser looking at this workspace, the same
+        // way closing a terminal's tab closes the terminal.
+        closeSidePanel(panel.id.slice(SIDE_PANEL_PREFIX.length)).catch(() => {});
+        return;
+      }
       // Closing a panel closes the terminal behind it: the process is killed and the tab leaves
       // the store. A Claude session survives it — the conversation is pinned to a session id, so a
       // new tab in the same workspace can resume it.
@@ -226,6 +278,15 @@ function WorkspaceLayout(props) {
   }
 
   createEffect(reconcile);
+  // Its own effect, because reconcile() only reaches the listing on a run that gets all the way
+  // through: the one that ran before dockview was ready tracked nothing but the tab list, and if
+  // the tabs never change again it would never run again. Before the layout is restored this is a
+  // no-op, and reconcile() picks the panel up when it is.
+  createEffect(() => {
+    sidePanelsLoaded();
+    sidePanel(workspaceId);
+    if (dock && !awaitingTabs) untrack(reconcileSidePanel);
+  });
   // defer: the count is non-zero only once something has actually asked.
   // Only the layout on screen answers: the top bar's request is for the workspace it shows.
   createEffect(on(editorRequests, () => isActive() && addEditor(), { defer: true }));
@@ -249,6 +310,10 @@ function WorkspaceLayout(props) {
 
   function EditorPanel(panelProps) {
     return <EditorPane workspaceId={panelProps.params.workspaceId} />;
+  }
+
+  function SidePanelPanel(panelProps) {
+    return <SidePanel workspaceId={panelProps.params.workspaceId} />;
   }
 
   function GroupActions(props) {
@@ -280,7 +345,7 @@ function WorkspaceLayout(props) {
   return (
     <DockviewSolid
       theme={WORKBENCH_THEME}
-      components={{ terminal: TerminalPanel, editor: EditorPanel }}
+      components={{ terminal: TerminalPanel, editor: EditorPanel, sidePanel: SidePanelPanel }}
       rightHeaderActionsComponent={GroupActions}
       watermarkComponent={Watermark}
       onReady={onReady}

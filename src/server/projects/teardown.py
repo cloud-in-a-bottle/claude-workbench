@@ -1,4 +1,5 @@
 from server import billing
+from server import side_panel
 from server.editor import instances as editor_instances
 from server.projects.archive_store import drop_archived
 from server.projects.workspaces import Workspace
@@ -47,5 +48,6 @@ async def teardown_workspace(workspace: Workspace) -> None:
     # Dropped here rather than in the route, so the files don't keep a row for every workspace an
     # automated run has been and gone with.
     billing.forget_workspace(workspace.id)
+    side_panel.close_side_panel(workspace.id)
     drop_archived(workspace.id)
     delete_workspace(workspace)
