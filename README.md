@@ -14,11 +14,11 @@ You work in **projects** and **workspaces** — see [Projects and workspaces](#p
 - A Claude Code skill at `~/.claude/skills/openhost/` that points Claude at the curated docs in the local openhost clone.
 - Global Claude instructions at `~/.claude/CLAUDE.md`, which Claude reads in every workspace. It's a symlink to `claude-home/CLAUDE.md` in this repo, so app updates ship new text automatically. Your own additions go in `~/.claude/CLAUDE.local.md` (editable from a terminal or under **Your Claude instructions** in Settings), which the bundled file imports and the entrypoint never overwrites (an existing `~/.claude/CLAUDE.md` is moved there on first start rather than replaced).
 - `podman`, which really does run containers from in here, nested inside the rootless podman container the workbench itself is — with some sharp edges. See [Podman inside the workbench](#podman-inside-the-workbench).
-- A checkout of this repo at `~/claude-code-container`, so you can work on the workbench from inside the workbench (override with `WORKBENCH_REPO_URL` or `WORKBENCH_DIR`). See the warning below before editing it.
+- A checkout of this repo at `~/claude-workbench`, so you can work on the workbench from inside the workbench (override with `WORKBENCH_REPO_URL` or `WORKBENCH_DIR`). See the warning below before editing it.
 
 ### Editing the workbench from inside itself
 
-> **Local edits in `~/claude-code-container` are not durable.** If you're reading this file there, that includes this one.
+> **Local edits in `~/claude-workbench` are not durable.** If you're reading this file there, that includes this one.
 
 The checkout tracks the repo's default branch, so it can be *ahead of* the image you're actually running — it's a convenience for hacking on the workbench, not a record of what got built.
 

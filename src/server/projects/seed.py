@@ -10,9 +10,9 @@ from server.projects.store import save_projects
 SEED_PROJECTS = (
     ("openhost", "OPENHOST_REPO_URL", "https://github.com/imbue-openhost/openhost.git"),
     (
-        "claude-code-container",
+        "claude-workbench",
         "WORKBENCH_REPO_URL",
-        "https://github.com/cloud-in-a-bottle/claude-code-container.git",
+        "https://github.com/cloud-in-a-bottle/claude-workbench.git",
     ),
 )
 

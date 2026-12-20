@@ -15,8 +15,8 @@ fi
 OPENHOST_REPO="${OPENHOST_REPO_URL:-https://github.com/imbue-openhost/openhost.git}"
 OPENHOST_DIR="${OPENHOST_DIR:-$HOME/openhost}"
 APP_TEMPLATE_DIR="$HOME/app-template"
-WORKBENCH_REPO="${WORKBENCH_REPO_URL:-https://github.com/cloud-in-a-bottle/claude-code-container.git}"
-WORKBENCH_DIR="${WORKBENCH_DIR:-$HOME/claude-code-container}"
+WORKBENCH_REPO="${WORKBENCH_REPO_URL:-https://github.com/cloud-in-a-bottle/claude-workbench.git}"
+WORKBENCH_DIR="${WORKBENCH_DIR:-$HOME/claude-workbench}"
 IMAGE_STAMP="/app/.image-stamp"
 # Kept inside .git so `git clean` can't remove it and it never shows up as an untracked file.
 CHECKOUT_STAMP="$WORKBENCH_DIR/.git/openhost-image-stamp"
@@ -46,7 +46,7 @@ seed_checkouts() {
     # state git dislikes, must still start.
     workbench_synced=yes
     if [ ! -d "$WORKBENCH_DIR/.git" ]; then
-        echo "[entrypoint] cloning claude-code-container into $WORKBENCH_DIR ..."
+        echo "[entrypoint] cloning claude-workbench into $WORKBENCH_DIR ..."
         echo "[entrypoint] (edits there are discarded when the app is updated)"
         git clone --depth 1 "$WORKBENCH_REPO" "$WORKBENCH_DIR" || {
             echo "[entrypoint] WARN: workbench clone failed; you can clone manually later."
