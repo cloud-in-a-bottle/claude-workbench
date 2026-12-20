@@ -102,7 +102,7 @@ COPY tests/ ./tests/
 
 # Must stay after every COPY: it then regenerates exactly when image content changed and
 # stays put on a pure cache hit. entrypoint.sh diffs it against the copy in
-# ~/claude-code-container to tell an app update from a container restart.
+# ~/claude-workbench to tell an app update from a container restart.
 RUN date -u +%Y-%m-%dT%H:%M:%SZ > /app/.image-stamp
 
 WORKDIR /root

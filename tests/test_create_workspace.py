@@ -180,3 +180,39 @@ class TestBuildingAWorkspace:
         monkeypatch.setenv("WS_REPO", str(tmp_path / "nope"))
         assert main() != 0
         assert not (tmp_path / "mirrors" / "origin.git").exists()
+
+
+@pytest.mark.skipif(
+    subprocess.run(["git", "lfs", "version"], capture_output=True, check=False).returncode != 0,
+    reason="git-lfs not installed",
+)
+class TestLfs:
+    """`clone --mirror` brings no LFS objects along, so a workspace cloned from the mirror used to
+    fail its smudge, abort the checkout and leave an empty index over a half-written tree."""
+
+    @pytest.fixture
+    def lfs_origin(self, origin: Path) -> Path:
+        _git("lfs", "install", "--local", cwd=origin)
+        _git("lfs", "track", "*.bin", cwd=origin)
+        (origin / "big.bin").write_bytes(b"\0real contents\n")
+        _git("add", "-A", cwd=origin)
+        _git("commit", "-qm", "lfs", cwd=origin)
+        return origin
+
+    def test_lfs_files_arrive_with_their_contents(self, bootstrap_env: Path, lfs_origin: Path) -> None:
+        assert main() == 0
+        assert (bootstrap_env / "big.bin").read_bytes() == b"\0real contents\n"
+        assert _git("status", "--porcelain", cwd=bootstrap_env) == ""
+
+    def test_the_mirror_caches_lfs_objects_for_the_next_workspace(
+        self, bootstrap_env: Path, lfs_origin: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert main() == 0
+        # With the origin's objects gone, only the mirror can supply them.
+        for obj in (lfs_origin / ".git" / "lfs" / "objects").rglob("*"):
+            if obj.is_file():
+                obj.unlink()
+        second = tmp_path / "workspace-2"
+        monkeypatch.setenv("WS_PATH", str(second))
+        assert main() == 0
+        assert (second / "big.bin").read_bytes() == b"\0real contents\n"

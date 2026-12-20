@@ -1,4 +1,4 @@
-"""Brings up one workspace: mirror, clone, check out, branch, run the project's setup command.
+"""Brings up one workspace: mirror, clone, check out, branch, fetch LFS files, run the project's setup command.
 
 Run as a child of the tab's login shell, which launches Claude afterwards -- see
 `server.projects.launch`. Every input arrives in the environment rather than on the command line,
@@ -31,7 +31,16 @@ from pathlib import Path
 
 # Neither of these may ever block on a prompt: there is no one at this terminal yet, and a git that
 # stops to ask for a password would hang the tab instead of failing it.
-GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -oBatchMode=yes"}
+GIT_ENV = {
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "ssh -oBatchMode=yes",
+    # The workspace is cloned from the bare mirror, which `clone --mirror` leaves without any LFS
+    # objects, so a smudge during the clone has nowhere to fetch from: it fails, the checkout
+    # aborts, and the workspace is left with an empty index over a half-written tree. Check out
+    # pointer files instead and fill them in afterwards (`hydrate_lfs`). This only covers the
+    # bootstrap; later checkouts in the workspace smudge as usual.
+    "GIT_LFS_SKIP_SMUDGE": "1",
+}
 
 FATAL = 1
 
@@ -134,6 +143,46 @@ def switch_to_branch(path: Path, branch: str) -> None:
         warn(f"could not switch to {branch}; staying on the current branch.")
 
 
+def uses_lfs(path: Path) -> bool:
+    """Whether the checkout has LFS files to fill in, and a git-lfs to do it with."""
+    result = subprocess.run(
+        ["git", "lfs", "ls-files", "--name-only"],
+        cwd=path,
+        env={**os.environ, **GIT_ENV},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.returncode == 0 and bool(result.stdout.strip())
+
+
+def hydrate_lfs(path: Path, mirror: Path, repo_url: str, token: str) -> None:
+    """Replace the LFS pointer files the checkout left with their contents.
+
+    The objects are fetched into the mirror first and pulled into the workspace from there, so the
+    mirror doubles as the project's LFS cache: a second workspace on the same commit downloads
+    nothing, and its copies are hardlinks. Only HEAD's objects are fetched, not every ref's.
+    A failure here leaves pointer files, not a broken checkout, so it only warns.
+    """
+    if not uses_lfs(path):
+        return
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True, check=False
+    ).stdout.strip()
+    log("fetching LFS files")
+    git("--git-dir", str(mirror), "remote", "set-url", "origin", authed_url(repo_url, token))
+    fetched = git("--git-dir", str(mirror), "lfs", "fetch", "origin", head)
+    # Unconditional, as in update_mirror: leave no token behind in the config.
+    git("--git-dir", str(mirror), "remote", "set-url", "origin", repo_url)
+    if not fetched:
+        warn("LFS fetch into the mirror failed; trying the workspace's own remote.")
+    pulled = git("-c", f"lfs.url={mirror.resolve().as_uri()}", "lfs", "pull", cwd=path) or git(
+        "lfs", "pull", cwd=path
+    )
+    if not pulled:
+        warn("LFS files could not be fetched; they are pointer files for now. Run `git lfs pull` to retry.")
+
+
 def run_setup(path: Path, setup: str) -> None:
     print(flush=True)
     log(f"running project setup: {setup}")
@@ -159,6 +208,8 @@ def build_checkout(path: Path, repo_url: str) -> bool:
     branch = os.environ.get("WS_BRANCH", "")
     if branch:
         switch_to_branch(path, branch)
+
+    hydrate_lfs(path, mirror, repo_url, token)
     return True
 
 
