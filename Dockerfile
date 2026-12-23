@@ -11,7 +11,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # Ubuntu release. Without fonts the pages render with no text and clicks land nowhere.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         gh glab \
-        git tini bash sudo less vim man-db ca-certificates curl wget gnupg \
+        git git-lfs tini bash sudo less vim man-db ca-certificates curl wget gnupg \
         htop tree jq ripgrep fd-find fzf tmux ncdu \
         unzip zip file \
         podman crun passt iproute2 \
