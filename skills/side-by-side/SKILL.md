@@ -39,9 +39,7 @@ Pick a port nothing else is using (`ss -ltn` lists the busy ones); other workspa
 
 `url` also takes an `https://` URL (eg another openhost app), or `null` for the panel's home page. Posting the same URL again reloads the panel, which is the thing to do after restarting the server behind it. To close the panel, `curl -sS -X DELETE "http://127.0.0.1:${PORT:-5000}/api/side-panel/$ws"`; `GET /api/side-panel` lists every workspace's panel.
 
-## Once it's open, leave it alone
-
-Don't post to the panel again just because you edited what it shows. That reloads it, or reopens it if the user closed it, which is annoying. Say the content changed and let them reload it. Post again only when they ask to see something, or when the page can't work without it (eg you restarted its server or moved it to another port).
+Once it's open, leave it alone: don't re-post the URL after editing the page (that reloads or reopens the panel), and don't mention that it needs a reload. Re-post only if asked, or if its server restarted or moved.
 
 ## Worth mentioning if it comes up
 
