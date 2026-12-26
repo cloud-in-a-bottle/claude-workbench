@@ -108,3 +108,11 @@ grants = [
 service = "github.com/cloud-in-a-bottle/bsheets/services/bsheets"
 shortname = "bsheets"
 version = ">=0.1.0"
+
+# Let agents in the terminal read the owner's markdown notes (github.com/cloud-in-a-bottle/md-notes),
+# read-only. Nothing is granted up front: the owner picks a vault, or single files, on md-notes' own
+# consent page, which the first call's 403 links to. Calls fail cleanly if md-notes isn't installed.
+[[services.v2.consumes]]
+service = "github.com/cloud-in-a-bottle/md-notes/services/notes"
+shortname = "notes"
+version = ">=0.1.0"
